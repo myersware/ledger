@@ -1,3 +1,5 @@
+<p align="center"><img src="static/icons/icon-512.png" width="128" alt="Ledger icon"></p>
+
 # Ledger
 
 A local, single-user, Quicken-style personal finance app: accounts, registers, investments, reports, csv and Plaid imports. Python standard library + SQLite + plain HTML/JS. No packages to install. Binds `127.0.0.1` only. Your data never leaves the machine.

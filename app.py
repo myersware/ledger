@@ -133,6 +133,9 @@ class H(BaseHTTPRequestHandler):
         try:
             if p in ("/", "/index.html"):
                 return self.send(200, open(os.path.join(STATIC, "index.html"), "rb").read(), "text/html")
+            m = re.fullmatch(r"/(?:icons/)?([\w.-]+\.(png|ico|webmanifest))", p)
+            if m and os.path.isfile(f := os.path.join(STATIC, "icons", m[1])):
+                return self.send(200, open(f, "rb").read(), {"png": "image/png", "ico": "image/x-icon", "webmanifest": "application/manifest+json"}[m[2]])
             db = core.connect()
             try:
                 if p.startswith("/api/reports/"):
