@@ -1,5 +1,6 @@
 """Categories, securities and manual prices: create / edit / delete through edit_log batches (all revertable)."""
 import datetime, math, re
+from decimal import Decimal as Dc
 import core, edits
 from edits import ApiError, Batch, reading, PK
 
@@ -158,13 +159,29 @@ def sec_usage(db, sid, name):
 
 @reading
 def sec_list(db, m, qs):
-    out = []
+    """List securities. ?held=1 keeps only those with a nonzero position today (core.securities_value, same as /api/portfolio, summed across all accounts; a per-account abs <= 1e-6 is ignored, and a total abs < 1e-8 is zero)."""
+    today = datetime.date.today().isoformat()
     lp = core.last_prices(db, "9999-12-31", True)
+    secs = {r["name"]: r["symbol"] for r in db.execute("SELECT name, symbol FROM securities")}
+    sh, rows_by = {}, {}
+    for r in db.execute("SELECT t.* FROM transactions t JOIN accounts a USING(account_id) WHERE a.register_type='Invst' AND t.date<=? ORDER BY t.date, t.txn_id", (today,)):
+        rows_by.setdefault(r["account_id"], []).append(r)
+    for rows in rows_by.values():
+        _, pos = core.securities_value(rows, secs, {})
+        for name, s in pos.items():
+            if abs(s) <= Dc("0.000001"): continue
+            sh[name] = sh.get(name, Dc(0)) + s
+    Z = Dc("1e-8")
     grp = db.execute("SELECT security_id, security_name, COUNT(*) FROM transactions WHERE security_id IS NOT NULL OR security_name IS NOT NULL GROUP BY 1, 2").fetchall()
+    out = []
     for r in db.execute("SELECT * FROM securities ORDER BY name COLLATE NOCASE"):
         p = lp.get(r["symbol"]); n = sum(c for i, nm, c in grp if i == r["security_id"] or nm == r["name"])
+        qty = sh.get(r["name"], Dc(0)); held = abs(qty) >= Z
         out.append(dict(id=r["security_id"], name=r["name"], symbol=r["symbol"], type=r["type"], used=n, can_delete=n == 0,
+                        shares=float(qty) if held else 0.0, held=held,
                         price=p and float(p[0]), price_date=p and p[1], prices=db.execute("SELECT COUNT(*) FROM prices WHERE symbol=?", (r["symbol"],)).fetchone()[0]))
+    if qs.get("held") == "1":
+        out = [x for x in out if x["held"]]
     return dict(securities=out)
 
 

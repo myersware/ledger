@@ -14,7 +14,7 @@ What Ledger can't do. This comes from reading the code and running it. If a feat
 - **Starts empty.** You build your own accounts ([SETUP.md](SETUP.md) "Starting empty"). Ledger doesn't read Quicken (QIF/QDF) files; the optional, separate `ledger-quicken-import` tool loads a database extracted from Quicken. Any tool that writes the same tables can do the same.
 - **No bank login. Downloads are optional and go through Plaid only.** Without Plaid keys the app never talks to anything: new transactions come only from csv files in `imports/` ([SETUP.md](SETUP.md) section 6), which you (or a script or assistant) put there. With your own Plaid keys ([SETUP.md](SETUP.md) section 8) the app can download csv files itself. Ledger never sees your bank password (you enter it in Plaid's window), nothing is imported without the preview and your confirmation, and the transactions travel only between your computer and Plaid. Plaid availability, cost, institution support (Fidelity may need Plaid's approval, Schwab can take days) and login expiry are outside Ledger's control. The Plaid download is untested against real banks until you try it.
 - **Download settings are only settings.** The Download tab (Account Details) records, per account, whether downloads are on and whether they are monthly or on demand, and shows the latest file and last import. Accounts linked to Plaid get a "Download now" button; for the rest, whatever pulls the files has to read the settings itself (`python3 app.py --download-list`) and honour them.
-- The import only handles csv files in `imports/<slug>/<slug>_<YYYY-MM>.csv` with the columns listed in SETUP. No QIF/QFX/OFX import, and no other csv layouts.
+- The import reads every `imports/<slug>/*.csv`. The usual name is `<slug>_<YYYY-MM>.csv` with the columns listed in SETUP; a file whose name does not start with the slug is still read, with a warning. A bank csv with no Plaid `transaction_id` uses the column map saved for that slug. No QIF/QFX/OFX import.
 - Imports **never create transfers**, and only guess categories from the same payee's history plus a short built-in map of Plaid-style bank categories (`PLAID_MAP` in `importer.py`). Most new rows will be uncategorized.
 - Investment imports collapse paired rows into one transaction. Rows with an unknown security or a type other than buy/sell/cash/fee are left `deferred`.
 - No way to merge a newer Quicken extraction into a working database: the importer makes a new database, and edits made in the app don't carry over.
@@ -24,9 +24,9 @@ What Ledger can't do. This comes from reading the code and running it. If a feat
 - **No online bill pay, no payments, no connection to anything that moves money.**
 - **No budgets, no alerts or notifications.** Scheduled transactions exist (see below) but nothing nags you outside the app. Quicken's own scheduled items are not imported. Memorized transactions that an import carries along aren't used.
 - **No tax schedule, no fees fields** (omitted from Account Details: no data behind them). No tax reports.
-- **Accounts, categories, securities and prices can be created from screens; tags and payees can't** (payees are free text on each transaction, and there is no tag field when adding or editing a transaction). Accounts can be edited, hidden and deleted when empty. A new account's opening balance is an ordinary transaction.
-- **Scheduled transactions are simple:** one occurrence is entered at a time (auto items catch up one per missed date, up to 400 per item per start), no "every N days/months" other than the six listed frequencies, no variable-amount estimates, no pay-bills-online, and no scheduled *investment* transactions. Entering or skipping happens only when you press the button or when the app starts or a page loads: a closed app enters nothing.
-- **No printing, no export of the ledger** to csv/QIF.
+- **Accounts, categories, securities, prices and tags can be created from screens.** Payees are free text on each transaction (the Payees page renames, merges and deletes them; it has no separate Add button). The transaction form has a Tag field. Accounts can be edited, hidden and deleted when empty. A new account's opening balance is an ordinary transaction.
+- **Scheduled transactions are simple:** one occurrence is entered at a time (auto items catch up one per missed date, up to 400 per item per start), no "every N days/months" other than the six listed frequencies, no variable-amount estimates, and no pay-bills-online. An investment schedule can be stored (`inv` on the API) and the Scheduled page can enter, skip or delete it; creating one is API-only. Entering or skipping happens only when you press the button or when the app starts or a page loads: a closed app enters nothing.
+- **No printing, and no QIF export.** Transactions, the account list, and household inventory can be downloaded as csv from the Data page.
 - **Reports are two only:** spending by category and net worth over time. No income/expense by payee, no cash flow, no investment performance.
 
 ## Household inventory
@@ -58,7 +58,7 @@ What Ledger can't do. This comes from reading the code and running it. If a feat
 
 ## Data quality
 - Ledger shows what is in the database. Opening-balance rows, duplicates from merging several files, and missing history all show up as wrong-looking balances. Compare a few accounts with a statement before you trust them.
-- The only repair tools are your own edits in the app (all undoable).
+- Inside the app, a repair is an edit (all undoable). `tools/` also holds one-off scripts for one database; they are not part of the running app.
 
 ## Verify and tests
 - The tests need no real data and no backups (they use a made-up database from `testfix.py`).

@@ -3,7 +3,7 @@
 import argparse, datetime, json, os, re, sqlite3, sys, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
-import account_details, backups, catalog, core, downloads, edits, exports, importer, inventory, invest, names, plaid, portfolio, reconcile, reports, scheduled
+import account_details, backups, catalog, core, downloads, edits, exports, importer, inventory, invest, names, plaid, portfolio, quotes, reconcile, reports, scheduled
 
 STATIC = os.path.join(core.HERE, "static")
 STARTED = datetime.datetime.now().astimezone()
@@ -60,7 +60,7 @@ class H(BaseHTTPRequestHandler):
     def extra(self, method):
         """The newer endpoints (accounts, categories, securities, prices, scheduled) live in module ROUTES tables."""
         p = urlparse(self.path).path
-        for mod in (account_details, catalog, scheduled, invest, inventory, names, backups, exports, importer):
+        for mod in (account_details, catalog, scheduled, invest, inventory, names, backups, exports, importer, quotes):
             fn = edits.route(mod.ROUTES, method, p)
             if fn:
                 arg = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()} if method == "GET" else None
@@ -131,7 +131,7 @@ class H(BaseHTTPRequestHandler):
         if self.extra("GET"): return
         u = urlparse(self.path); p = u.path; qs = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
-            if p in ("/", "/index.html"):
+            if p in ("/", "/index.html", "/oauth-return"):
                 return self.send(200, open(os.path.join(STATIC, "index.html"), "rb").read(), "text/html")
             m = re.fullmatch(r"/(?:icons/)?([\w.-]+\.(png|ico|webmanifest))", p)
             if m and os.path.isfile(f := os.path.join(STATIC, "icons", m[1])):
@@ -190,7 +190,9 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--init-only", action="store_true"); ap.add_argument("--revert", metavar="BATCH")
-    ap.add_argument("--download-list", action="store_true", help="print JSON: accounts with downloads on (slug, schedule, latest file, last import)"); a = ap.parse_args()
+    ap.add_argument("--download-list", action="store_true", help="print JSON: accounts with downloads on (slug, schedule, latest file, last import)")
+    ap.add_argument("--update-prices", action="store_true", help="fetch public quotes for currently held securities and write prices")
+    a = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # so `python3 app.py > data/server.log` fills as it runs
     core.init_db()
     if a.revert:
@@ -198,6 +200,7 @@ if __name__ == "__main__":
         except edits.ApiError as e: raise SystemExit(f"revert failed: {e}")
         raise SystemExit
     if a.download_list: downloads.main(); raise SystemExit
+    if a.update_prices: quotes.main(); raise SystemExit
     if a.init_only: raise SystemExit
     try: auto = scheduled.run_auto()
     except Exception as e: auto = dict(entered=[], errors=[str(e)])

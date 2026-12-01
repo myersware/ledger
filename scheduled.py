@@ -5,7 +5,7 @@ import core, edits
 from edits import ApiError, Batch, reading
 
 NOTE = "scheduled setup"
-FREQ = {"once": "Once", "weekly": "Weekly", "biweekly": "Every 2 weeks", "monthly": "Monthly", "quarterly": "Quarterly", "yearly": "Yearly"}
+FREQ = {"once": "Once", "weekly": "Weekly", "biweekly": "Every 2 weeks", "monthly": "Monthly", "bimonthly": "Every 2 months", "quarterly": "Quarterly", "yearly": "Yearly"}
 D = datetime.date
 
 
@@ -18,7 +18,7 @@ def add_months(d, n, anchor):
 def advance(freq, d, anchor=None):
     """The occurrence after d. anchor = the day of month the schedule is meant for (so Jan 31 -> Feb 28 -> Mar 31, Feb 29 -> Feb 28 -> Feb 29)."""
     a = anchor or d.day
-    return {"weekly": lambda: d + datetime.timedelta(7), "biweekly": lambda: d + datetime.timedelta(14), "monthly": lambda: add_months(d, 1, a),
+    return {"weekly": lambda: d + datetime.timedelta(7), "biweekly": lambda: d + datetime.timedelta(14), "monthly": lambda: add_months(d, 1, a), "bimonthly": lambda: add_months(d, 2, a),
             "quarterly": lambda: add_months(d, 3, a), "yearly": lambda: add_months(d, 12, a)}[freq]()
 
 

@@ -15,13 +15,23 @@ def _private(path):
     if os.path.exists(path) and os.stat(path).st_mode & 0o077: raise edits.ApiError(500, f"{path} is readable by others; run: chmod 600 {path}")
 
 
-def config():
-    """-> (client_id, secret, base_url, days_requested); env wins over data/plaid.json."""
+def _file(always=False):
     f, c = os.path.join(DATA, "plaid.json"), {}
-    if os.path.exists(f) and not all(os.environ.get(k) for k in ("PLAID_CLIENT_ID", "PLAID_SECRET")):
+    if os.path.exists(f) and (always or not all(os.environ.get(k) for k in ("PLAID_CLIENT_ID", "PLAID_SECRET"))):
         _private(f)
         try: c = json.load(open(f))
         except ValueError: raise edits.ApiError(500, f"{f} is not valid JSON")
+    return c
+
+
+def redirect_uri():
+    """OAuth banks (e.g. Vanguard): PLAID_REDIRECT_URI env or "redirect_uri" in data/plaid.json; must be registered in the Plaid dashboard."""
+    return os.environ.get("PLAID_REDIRECT_URI") or _file(True).get("redirect_uri") or None
+
+
+def config():
+    """-> (client_id, secret, base_url, days_requested); env wins over data/plaid.json."""
+    c = _file()
     g = lambda k: os.environ.get(k) or c.get(k)
     cid, sec, env = g("PLAID_CLIENT_ID"), g("PLAID_SECRET"), (g("PLAID_ENV") or "production").lower()
     if not cid or not sec: raise edits.ApiError(400, "Plaid keys not set: put PLAID_CLIENT_ID and PLAID_SECRET in the environment or in data/plaid.json (chmod 600); see docs/SETUP.md")
@@ -79,6 +89,7 @@ def link_token(kind="bank", item_id=None):
     elif kind == "investments": b.update(products=["investments"], optional_products=["transactions"])
     elif kind == "bank": b.update(products=["transactions"], optional_products=["investments"], transactions={"days_requested": days})
     else: raise edits.ApiError(400, "kind must be bank or investments")
+    if (ru := redirect_uri()): b["redirect_uri"] = ru
     return {"link_token": call("/link/token/create", b)["link_token"]}
 
 

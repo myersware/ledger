@@ -76,6 +76,7 @@ try:
     # ---- the tab renders (headless)
     dom = subprocess.run(["chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=6000", "--dump-dom", f"http://127.0.0.1:{PORT}/#/a/1/details"], capture_output=True, text=True, timeout=90).stdout
     check("dialog has General + Download tabs with the settings and read-only info", all(t in dom for t in ('id="adt_d"', "Download new transactions", "my-checking_2026-09.csv", "Import slug", "On demand", "Last import", "--download-list")), dom[-300:])
+    check("download tab previews this slug's pending rows and an Import button (nothing imported by opening the tab)", "Pending import" in dom and "Import " in dom and "id=\"ad_imp\"" in dom, dom[dom.find("Pending import"):dom.find("Pending import")+500] if "Pending import" in dom else "NO PREVIEW\n"+dom[-500:])
 finally:
     p.terminate()
 print("ALL PASS" if ok else "FAILURES"); sys.exit(0 if ok else 1)

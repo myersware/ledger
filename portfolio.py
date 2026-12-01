@@ -1,7 +1,6 @@
 """Portfolio: holdings per security (shares, price, value, basis, gain) with open lots. Read-only.
 Shares and market value come from core.securities_value (same as the account balances); lots are built FIFO from the transactions
-(Buy/Reinv*/ShrsIn add a lot (a ShrsIn can carry its own acquired date "D" and cost basis), cost 0 and flagged when the row has no amount or price, Sell/ShrsOut use the oldest first unless the row names a lot with \"L\": <txn_id of the buy> in its data, StkSplit rescales). Lot dates for shares moved in from another
-account are the transfer date (no original date is kept), and Quicken's own lot choices are not carried over."""
+(Buy/Reinv*/ShrsIn add a lot (a ShrsIn can carry its own acquired date "D" and cost basis; without D the row date is the lot date), cost 0 and flagged when the row has no amount or price, Sell/ShrsOut use the oldest first unless the row names a lot with \"L\": <txn_id of the buy> in its data, StkSplit rescales). Quicken's own lot choices are not carried over."""
 import datetime, json
 from decimal import Decimal as Dc
 import core

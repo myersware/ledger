@@ -85,6 +85,17 @@ def _sweep(r):  # money-market sweep leg: price 1.00 and quantity == dollars
     return r.get("type") in ("buy", "sell") and abs(_f(r.get("price")) - 1) < 1e-9 and abs(abs(_f(r.get("quantity"))) * 100 - abs(r["_c"])) <= 1
 
 
+CORE_SWEEP_PAYEE = re.compile(r"redemption from core account|purchase into core", re.I)
+FIDELITY_CORE = {"SPAXX", "FDRXX", "SPRXX", "FZFXX"}
+
+
+def _core_sweep(r):
+    """Unpaired Fidelity $1 core/sweep leg. The core is already account cash, so this must not become a Buy/Sell."""
+    if not _sweep(r): return False
+    blob = " ".join(str(r.get(k) or "") for k in ("payee", "memo", "security"))
+    return bool(CORE_SWEEP_PAYEE.search(blob)) or str(r.get("security") or "").upper() in FIDELITY_CORE
+
+
 def inv_groups(rows):
     """Collapse Plaid's paired rows into one ledger transaction each:
     buy + cash row of the same security (price != 1) = ReinvDiv; sweep buy + cash row = Div on the cash row's security;
@@ -111,8 +122,11 @@ def inv_groups(rows):
     for i, r in enumerate(rows):
         if i in used: continue
         t, c = r.get("type"), r["_c"]
-        if t == "buy": mk([r], "Buy", r.get("security"), abs(c), abs(_f(r["quantity"])), _f(r["price"]))
-        elif t == "sell": mk([r], "Sell", r.get("security"), abs(c), abs(_f(r["quantity"])), _f(r["price"]))
+        if t == "reinvest": mk([r], "ReinvDiv", r.get("security"), abs(c), abs(_f(r["quantity"])), _f(r["price"]))  # already-paired dividend reinvestment (tools/vanguard_csv.py)
+        elif t in ("buy", "mmbuy") and _core_sweep(r): mk([r], "skip", r.get("security"), abs(c), abs(_f(r["quantity"])), _f(r["price"]))
+        elif t in ("buy", "mmbuy"): mk([r], "Buy", r.get("security"), abs(c), abs(_f(r["quantity"])), _f(r["price"]))
+        elif t in ("sell", "mmsell") and _core_sweep(r): mk([r], "skip", r.get("security"), abs(c), abs(_f(r["quantity"])), _f(r["price"]))
+        elif t in ("sell", "mmsell"): mk([r], "Sell", r.get("security"), abs(c), abs(_f(r["quantity"])), _f(r["price"]))
         elif t == "cash" and r.get("security") and c > 0: mk([r], "Div", r["security"], c)
         elif t == "cash" and not r.get("security") and c: mk([r], "XIn" if c > 0 else "XOut", None, abs(c))
         elif t == "fee" and c < 0: mk([r], "MiscExp", r.get("security"), abs(c))
@@ -154,6 +168,7 @@ def _inv_preview(db, aid, rows, ext, seen, res, counts):
         g["status"] = None; g["match"] = None
         if g["action"] == "?": g["status"] = "deferred"; g["reason"] = "unsupported Plaid type: " + (g["parts"][0].get("type") or "")
         elif any(i in ext or i in seen for i in g["ids"]): g["status"] = "duplicate"; g["match"] = next((ext[i] for i in g["ids"] if i in ext), None)
+        elif g["action"] == "skip": g["status"] = "skipped"; g["reason"] = "fidelity core/sweep; cash already recorded"
         seen.update(g["ids"])
     pairs = []
     for i, g in enumerate(groups):
@@ -191,7 +206,7 @@ def preview(db):
     for slug in sorted(set(maps) | set(data)):
         m, dta = maps.get(slug), data.get(slug, dict(files=[], rows=[], inv_header=False, warnings=[]))
         res = dict(slug=slug, files=dta["files"], warnings=list(dta["warnings"]), rows=[], account_id=None, account=None, confirmed=False)
-        counts = dict(new=0, matched=0, duplicate=0, deferred=0, total=len(dta["rows"]))
+        counts = dict(new=0, matched=0, duplicate=0, deferred=0, skipped=0, total=len(dta["rows"]))
         res["counts"] = counts; res["ledger_only"] = []; result.append(res)
         if not m or m["account_id"] is None:
             res["warnings"].append("no account mapped for this slug"); continue

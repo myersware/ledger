@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Built-in Plaid downloads against a fake Plaid HTTP server (stdlib): config + permissions, link token, exchange, mapping, sync -> csv -> preview, dedupe (ext id and amount/date),
 pending/modified/removed, login-required error, no ledger write before Import, tokens/secrets never exposed or logged, Download tab renders. Scratch DB from the made-up fixture."""
+import re
 import csv, glob, json, os, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import testfix; T = testfix.make()
@@ -83,6 +84,11 @@ try:
     s_, o = call("GET", "/api/plaid"); check("overview: configured, no items", s_ == 200 and o["configured"] and o["items"] == [], o)
     s_, o = call("POST", "/api/plaid/link_token", {"kind": "bank"}); b = [b for u, b in SEEN if u == "/link/token/create"][-1]
     check("link token (bank): transactions required, investments optional, 90 days, keys sent", o == {"link_token": "link-test"} and b["products"] == ["transactions"] and b["optional_products"] == ["investments"] and b["transactions"]["days_requested"] == 90 and "redirect_uri" not in b and b["client_id"] == "cid-1", b)
+    cf = os.path.join(PD, "plaid.json"); open(cf, "w").write(json.dumps({"redirect_uri": "http://localhost:8765/oauth-return"})); os.chmod(cf, 0o600)
+    call("POST", "/api/plaid/link_token", {"kind": "bank"}); b = [b for u, b in SEEN if u == "/link/token/create"][-1]; os.remove(cf)
+    check("link token: redirect_uri from plaid.json is sent for OAuth banks", b.get("redirect_uri") == "http://localhost:8765/oauth-return", b)
+    r = urllib.request.urlopen(f"http://127.0.0.1:{PORT}/oauth-return?oauth_state_id=x"); pg = r.read().decode()
+    check("/oauth-return serves the app, which resumes Link with receivedRedirectUri", r.status == 200 and "receivedRedirectUri" in pg and "plOAuth" in pg)
     call("POST", "/api/plaid/link_token", {"kind": "investments"}); b = [b for u, b in SEEN if u == "/link/token/create"][-1]
     check("link token (brokerage): investments required", b["products"] == ["investments"] and b["optional_products"] == ["transactions"], b)
     check("link token with bad kind is refused", call("POST", "/api/plaid/link_token", {"kind": "x"})[0] == 400)
@@ -160,6 +166,12 @@ try:
     check("Download tab shows Plaid account dropdown, link buttons, Download now (enabled)", all(t in dom for t in ("Plaid account", "Link bank or card", "Link brokerage", "Download now", "Test Bank: Total Checking")) and 'id="pl_go" disabled' not in dom, dom[-400:])
     dom = subprocess.run(["chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=6000", "--dump-dom", f"http://127.0.0.1:{PORT}/#/import"], capture_output=True, text=True, timeout=90).stdout
     check("Import page has the Plaid panel with Download all", all(t in dom for t in ("Plaid downloads", "Download all", "Test Bank")))
+    check("Tools menu has Download All Accounts", "#/import/download-all" in dom and "Download All Accounts" in dom)
+    nb = counts(); n0 = sum(1 for u, _ in SEEN if "sync" in u)
+    dom = subprocess.run(["chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=8000", "--dump-dom", f"http://127.0.0.1:{PORT}/#/import/download-all"], capture_output=True, text=True, timeout=90).stdout
+    check("Tools > Download All Accounts: downloads, shows per-account results + preview, imports nothing", "Download all results" in dom and "row(s) written" in dom and "Nothing is imported yet" in dom and "CSV import" in dom and counts() == nb and sum(1 for u, _ in SEEN if "sync" in u) > n0, dom[-600:])
+    gi = dom.find('id="goimp"'); bar = dom.find('id="impbar"'); tbl = dom.find("<th>Slug")
+    check("after download-all: Import N transactions button sits in the sticky bar above the preview", 0 < bar < gi < tbl and "position:sticky" in dom[bar:gi] and re.search(r'id="goimp"[^>]*>Import \d+ transactions', dom) and dom.count("Import ") >= 2, dom[bar:bar+600])
 finally:
     p.terminate(); log.close()
 lg = open(os.path.join(tmp, "server.log")).read()
