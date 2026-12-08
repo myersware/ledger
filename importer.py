@@ -12,6 +12,19 @@ PLAID_MAP = {
     "FOOD_AND_DRINK_COFFEE": "Dining", "MEDICAL_PHARMACIES_AND_SUPPLEMENTS": "Medical:Medicine",
     "ENTERTAINMENT_MUSIC_AND_AUDIO": "Music", "TRANSPORTATION_GAS": "Auto:Fuel",
 }  # deliberately short: Plaid's labels are often wrong (a payment app is not always a transfer, a cash withdrawal is not rent)
+# Memo text -> ledger category (looked up by name). Beats payee history; a source/plaid category still wins.
+MEMO_CAT = (
+    (("interest deposit", "interest payout"), "Interest Inc"),
+    (("cashback redemption", "cashback rewards", "cashback adjustment"), "Other Inc"),
+)
+
+
+def _memo_cat(memo, cats):
+    blob = (memo or "").lower()
+    for needles, name in MEMO_CAT:
+        if name in cats and any(n in blob for n in needles):
+            return name
+    return None
 
 
 def cents(s):
@@ -265,7 +278,9 @@ def preview(db):
             if not inv and st == "new":
                 h = hist.get((r.get("payee") or "").strip().lower()); dc = dflt.get(" ".join((r.get("payee") or "").split()).lower())
                 pm = PLAID_MAP.get(r.get("category")) if PLAID_MAP.get(r.get("category")) in cats else None
-                if dc and not pm: cat, src = dc, "from payee default"   # a source category always wins over the payee default
+                mc = _memo_cat(r.get("memo"), cats)
+                if mc and not pm: cat, src = mc, "memo-rule"            # a source category always wins over the memo rule
+                elif dc and not pm: cat, src = dc, "from payee default"   # a source category always wins over the payee default
                 elif h: cat, src = h, "payee-history"
                 elif pm: cat, src = pm, "plaid-map"
             res["rows"].append(dict(file=r["_file"], line=r["_line"], date=r["date"], payee=r.get("payee") or "", amount=r["_c"] / 100,
